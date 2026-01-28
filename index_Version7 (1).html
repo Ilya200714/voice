@@ -1,0 +1,740 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Voice Chat — Futuristic (with NS, device select, reactions, broadcast)</title>
+
+<script src="https://unpkg.com/peerjs@1.5.2/dist/peerjs.min.js"></script>
+
+<style>
+:root{
+  --bg:#020617; --card:#071027; --accent1:#7c3aed; --accent2:#06b6d4; --muted:#9aa8b6; --glass: rgba(255,255,255,0.03);
+}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0;font-family:Inter,system-ui,-apple-system,Segoe UI,Roboto,Arial;color:#e6eef8;background:linear-gradient(180deg,#020617,#071029 60%);-webkit-font-smoothing:antialiased}
+.app{max-width:1100px;margin:28px auto;padding:20px;border-radius:14px;background:linear-gradient(135deg, rgba(255,255,255,0.02), rgba(255,255,255,0.01));box-shadow:0 12px 40px rgba(2,6,23,0.7);display:grid;grid-template-columns:360px 1fr;gap:18px}
+.header{display:flex;align-items:center;justify-content:space-between;grid-column:1/-1;margin-bottom:6px}
+.brand{display:flex;gap:12px;align-items:center}
+.logo{width:52px;height:52px;border-radius:12px;display:flex;align-items:center;justify-content:center;font-weight:700;background:linear-gradient(135deg,var(--accent1),var(--accent2));box-shadow:0 8px 28px rgba(124,58,237,0.14);font-size:18px}
+.title h1{margin:0;font-size:18px} .title p{margin:0;font-size:12px;color:var(--muted)}
+.statusSmall{font-size:13px;color:var(--muted)}
+.panel{background:linear-gradient(180deg, rgba(255,255,255,0.02), rgba(255,255,255,0.01));border-radius:12px;padding:14px;box-shadow:inset 0 1px 0 rgba(255,255,255,0.02)}
+.controls input, .controls select, .controls button, .chat input, .settings input[type=range]{width:100%;padding:10px;border-radius:9px;border:1px solid rgba(255,255,255,0.03);background:transparent;color:inherit;font-size:14px;margin-top:8px}
+.controls label{font-size:13px;color:var(--muted);display:block;margin-top:10px}
+.row{display:flex;gap:8px}
+.btn{cursor:pointer;border:none;padding:10px 12px;border-radius:10px;font-weight:700}
+.btn.primary{background:linear-gradient(90deg,var(--accent1),var(--accent2));color:white}
+.btn.ghost{background:var(--glass);color:var(--muted)}
+.small{padding:8px 10px;font-size:13px}
+.copyRow{display:flex;gap:8px;align-items:center;margin-top:10px}
+.right{display:flex;flex-direction:column;gap:12px}
+.participants{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:10px}
+.participant{display:flex;align-items:center;gap:10px;padding:10px;border-radius:12px;background:linear-gradient(180deg, rgba(255,255,255,0.01), transparent); position:relative; overflow:visible}
+.participant .avatar{width:52px;height:52px;border-radius:10px;background:linear-gradient(135deg,var(--accent2),var(--accent1));display:flex;align-items:center;justify-content:center;font-weight:700;position:relative;z-index:2;color:#071027}
+.participant .meta{flex:1;display:flex;flex-direction:column}
+.participant .name{font-weight:700}
+.participant .sub{font-size:12px;color:var(--muted)}
+.participant .status{font-size:12px;color:var(--muted);margin-top:4px}
+.participant .levelBar{height:8px;background:rgba(255,255,255,0.03);border-radius:6px;overflow:hidden;margin-top:8px}
+.participant .level{height:100%;width:0%;background:linear-gradient(90deg,var(--accent2),#22c55e);transition:width 120ms linear}
+.participant.speaking::after{
+  content:"";
+  position:absolute;
+  z-index:1;
+  inset: -8px -8px -8px -8px;
+  border-radius:14px;
+  pointer-events:none;
+  animation: ringPulse 1100ms ease-out infinite;
+}
+@keyframes ringPulse{
+  0% { box-shadow: 0 0 0 0 rgba(6,182,212,0.85), 0 0 0 0 rgba(124,58,237,0.18); transform: scale(1); opacity: 1; }
+  60% { box-shadow: 0 0 0 10px rgba(6,182,212,0.08), 0 0 40px 4px rgba(124,58,237,0.02); transform: scale(1.03); opacity: 0.6; }
+  100% { box-shadow: 0 0 0 18px rgba(6,182,212,0.01), 0 0 60px 12px rgba(124,58,237,0.0); transform: scale(1.06); opacity: 0; }
+}
+.chatBox{height:220px;background:#020617;border-radius:10px;padding:10px;overflow:auto;font-size:13px}
+.chatRow{display:flex;gap:8px;align-items:center;margin-top:8px}
+.chatRow .me{color:var(--accent2);font-weight:700}
+.chatRow .sys{color:var(--muted);font-style:italic}
+.reactions{display:flex;gap:8px;margin-top:8px}
+.reactionBadge{display:inline-flex;align-items:center;justify-content:center;padding:6px;border-radius:8px;background:rgba(255,255,255,0.02);cursor:pointer}
+.footer{grid-column:1/-1;display:flex;justify-content:space-between;align-items:center;color:var(--muted);font-size:13px;margin-top:8px;padding:0 2px}
+.reactionPop{position:absolute;left:50%;transform:translateX(-50%);top:-20px;background:transparent;font-size:20px;pointer-events:none}
+@media (max-width:1000px){.app{grid-template-columns:1fr;padding:12px}.participants{grid-template-columns:repeat(auto-fill,minmax(140px,1fr))}}
+</style>
+</head>
+<body>
+<div class="app" role="main">
+  <div class="header">
+    <div class="brand">
+      <div class="logo">VC</div>
+      <div class="title">
+        <h1>Voice Chat — Futuristic</h1>
+        <p>Шумоподавление • выбор устройств • реакции • трансляция</p>
+      </div>
+    </div>
+    <div>
+      <div id="statusTop" class="statusSmall">Не подключено</div>
+    </div>
+  </div>
+
+  <div class="panel controls">
+    <label>Ник</label>
+    <input id="name" placeholder="Например: Alex" />
+
+    <label>Комната</label>
+    <input id="room" placeholder="Название комнаты (латинские, цифры, _ и -)" />
+
+    <div class="row" style="margin-top:10px">
+      <button id="hostBtn" class="btn primary">➕ Создать комнату</button>
+      <button id="joinBtn" class="btn ghost">➡️ Войти</button>
+    </div>
+
+    <div class="row" style="margin-top:10px">
+      <button id="muteBtn" class="btn ghost small" disabled>🔇 Mute</button>
+      <button id="leaveBtn" class="btn small" disabled>⏹️ Выйти</button>
+    </div>
+
+    <div style="margin-top:10px">
+      <label>Вход (микрофон)</label>
+      <select id="inSelect"></select>
+      <label>Выход (динамик / наушники)</label>
+      <select id="outSelect"></select>
+    </div>
+
+    <div style="margin-top:10px">
+      <label style="display:flex;align-items:center;gap:8px">
+        <input type="checkbox" id="optNoise" checked />
+        Шумоподавление, эхо и автоусиление (если поддерживается)
+      </label>
+    </div>
+
+    <div style="margin-top:10px" class="row">
+      <button id="broadcastBtn" class="btn ghost small" title="Go Live (host only)">🔴 Go Live</button>
+      <select id="statusSelect" style="width:160px">
+        <option value="online">Online</option>
+        <option value="away">Away</option>
+        <option value="dnd">Do Not Disturb</option>
+        <option value="offline">Offline</option>
+      </select>
+    </div>
+
+    <div class="copyRow">
+      <input id="roomLink" readonly placeholder="Ссылка на комнату появится здесь" />
+      <button id="copyBtn" class="btn small" disabled>Копировать</button>
+    </div>
+
+    <div style="margin-top:12px;color:var(--muted);font-size:13px">
+      Нужен HTTPS. Для стабильной работы рекомендую свой peerjs-server.
+    </div>
+  </div>
+
+  <div class="right">
+    <div class="panel">
+      <div style="display:flex;justify-content:space-between;align-items:center">
+        <strong>Участники</strong>
+        <div id="count" style="color:var(--muted)">0</div>
+      </div>
+      <div id="participants" class="participants" style="margin-top:10px"></div>
+    </div>
+
+    <div class="panel">
+      <strong>Чат / События</strong>
+      <div id="chatBox" class="chatBox"></div>
+      <div class="chatRow" style="margin-top:8px">
+        <input id="chatInput" placeholder="Сообщение (Enter — отправить)" />
+      </div>
+
+      <div class="reactions" style="margin-top:8px">
+        <div class="reactionBadge" data-emoji="👍">👍</div>
+        <div class="reactionBadge" data-emoji="😂">😂</div>
+        <div class="reactionBadge" data-emoji="🎉">🎉</div>
+        <div class="reactionBadge" data-emoji="❤️">❤️</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="footer">
+    <div>Voice Chat • PeerJS • enhanced</div>
+    <div id="help" style="color:var(--muted)">HTTPS required for mic</div>
+  </div>
+</div>
+
+<script>
+/* Вся логика в одном файле:
+   Фичи: noise suppression constraints, выбор устройств input/output, реакции/статусы, broadcast (Go Live)
+   Рекомендация: тестируйте по HTTPS. Для масштабной и стабильной работы — собственный peerjs-server.
+*/
+
+const FALLBACK_PEER_CONFIGS = [
+  { host: '0.peerjs.com', port: 443, secure: true, path: '/' },
+  { host: '0.peerjs.com', port: 443, secure: true, path: '/peerjs' },
+  {}
+];
+
+let peer = null;
+let localStream = null;
+let audioCtx = null;
+let myPeerId = null;
+let isHost = false;
+let roomId = null;
+let participants = {}; // peerId -> { conn, call, stream, node, name, level, dom, speaking }
+let hostCalls = {}; // host-initiated calls when broadcasting (peerId -> call)
+
+const peerPrefix = 'room-';
+
+// UI
+const nameInput = document.getElementById('name');
+const roomInput = document.getElementById('room');
+const hostBtn = document.getElementById('hostBtn');
+const joinBtn = document.getElementById('joinBtn');
+const muteBtn = document.getElementById('muteBtn');
+const leaveBtn = document.getElementById('leaveBtn');
+const inSelect = document.getElementById('inSelect');
+const outSelect = document.getElementById('outSelect');
+const optNoise = document.getElementById('optNoise');
+const broadcastBtn = document.getElementById('broadcastBtn');
+const statusSelect = document.getElementById('statusSelect');
+const chatInput = document.getElementById('chatInput');
+const chatBox = document.getElementById('chatBox');
+const participantsEl = document.getElementById('participants');
+const countEl = document.getElementById('count');
+const roomLink = document.getElementById('roomLink');
+const copyBtn = document.getElementById('copyBtn');
+const statusTop = document.getElementById('statusTop');
+const reactionBadges = document.querySelectorAll('.reactionBadge');
+
+function setStatus(t){ statusTop.innerText = t; }
+function addChat(text, cls='sys'){ const d=document.createElement('div'); d.className='chatRow'; const span=document.createElement('div'); span.innerText=text; if(cls==='me') span.className='me'; if(cls==='sys') span.className='sys'; d.appendChild(span); chatBox.appendChild(d); chatBox.scrollTop = chatBox.scrollHeight; }
+
+// device helpers
+async function enumerateDevices(){
+  try{
+    const devices = await navigator.mediaDevices.enumerateDevices();
+    const inputs = devices.filter(d => d.kind === 'audioinput');
+    const outputs = devices.filter(d => d.kind === 'audiooutput');
+    // populate selects
+    inSelect.innerHTML = ''; outSelect.innerHTML = '';
+    inputs.forEach(d => { const opt = document.createElement('option'); opt.value = d.deviceId; opt.text = d.label || ('Mic ' + (inSelect.length+1)); inSelect.appendChild(opt); });
+    outputs.forEach(d => { const opt = document.createElement('option'); opt.value = d.deviceId; opt.text = d.label || ('Speaker ' + (outSelect.length+1)); outSelect.appendChild(opt); });
+  }catch(e){
+    console.warn('enumerateDevices error', e);
+  }
+}
+enumerateDevices();
+navigator.mediaDevices.addEventListener('devicechange', enumerateDevices);
+
+// safeId: возвращает пустую строку если ничего валидного
+function safeId(s){
+  if(!s) return "";
+  const cleaned = String(s).trim().toLowerCase().replace(/\s+/g,'-').replace(/[^a-z0-9_-]/g,'');
+  return cleaned.slice(0,64);
+}
+
+// create stream with constraints: deviceId and noise options
+async function createLocalStream(){
+  // stop previous
+  if(localStream){
+    try{ localStream.getTracks().forEach(t=>t.stop()); }catch(e){}
+    localStream = null;
+  }
+  const deviceId = inSelect.value || undefined;
+  const useNoise = optNoise ? !!optNoise.checked : true;
+  const audioConstraints = {};
+  if(deviceId) audioConstraints.deviceId = { exact: deviceId };
+  if(useNoise){
+    audioConstraints.echoCancellation = true;
+    audioConstraints.noiseSuppression = true;
+    audioConstraints.autoGainControl = true;
+  }
+  const constraints = { audio: Object.keys(audioConstraints).length ? audioConstraints : true };
+  try{
+    const s = await navigator.mediaDevices.getUserMedia(constraints);
+    localStream = s;
+    addChat('Микрофон запущен' + (useNoise ? ' (шумоподавление включено)' : ''), 'sys');
+    // attempt to replace track on existing calls
+    replaceOutgoingTrack();
+    startLocalMonitoring();
+    return s;
+  }catch(e){
+    console.error('getUserMedia error', e);
+    addChat('Ошибка доступа к микрофону: ' + (e && e.message ? e.message : e), 'sys');
+    throw e;
+  }
+}
+
+// replace outgoing audio track on active calls (where supported)
+function replaceOutgoingTrack(){
+  if(!localStream) return;
+  const newTrack = localStream.getAudioTracks()[0];
+  // iterate all peer connections from PeerJS calls
+  // try replaceTrack where possible
+  Object.values(participants).forEach(p => {
+    const call = p.call || null;
+    if(call && call.peerConnection){
+      try{
+        const senders = call.peerConnection.getSenders ? call.peerConnection.getSenders() : [];
+        const audioSender = senders.find(s => s.track && s.track.kind === 'audio');
+        if(audioSender && audioSender.replaceTrack){
+          audioSender.replaceTrack(newTrack);
+        } else {
+          // fallback: if replaceTrack not available, close and re-call
+          // (We avoid automatically re-calling here to reduce disruption.)
+        }
+      }catch(e){ console.warn('replaceTrack failed', e); }
+    }
+  });
+  // also host-initiated calls
+  Object.values(hostCalls).forEach(call => {
+    if(call && call.peerConnection){
+      try{
+        const senders = call.peerConnection.getSenders ? call.peerConnection.getSenders() : [];
+        const audioSender = senders.find(s => s.track && s.track.kind === 'audio');
+        if(audioSender && audioSender.replaceTrack){
+          audioSender.replaceTrack(newTrack);
+        }
+      }catch(e){ console.warn('replaceTrack hostCall failed', e); }
+    }
+  });
+}
+
+// enumerate/attach output device (set sinkId)
+async function applyOutputDeviceToAll(){
+  const sinkId = outSelect.value;
+  const audios = document.querySelectorAll('audio.vc-audio');
+  for(const a of audios){
+    if(typeof a.setSinkId === 'function' && sinkId){
+      try{ await a.setSinkId(sinkId); addChat('Применён выход: ' + (outSelect.selectedOptions[0] ? outSelect.selectedOptions[0].text : ''), 'sys'); }
+      catch(e){ console.warn('setSinkId failed', e); addChat('Не удалось применить выход: ' + (e && e.message ? e.message : e), 'sys'); }
+    }
+  }
+}
+
+// Peer helpers (try create with fallbacks)
+function tryCreatePeer(id){
+  return new Promise((resolve, reject)=>{
+    let idx = 0;
+    let lastErr = null;
+    function attempt(){
+      if(idx >= FALLBACK_PEER_CONFIGS.length){ reject(lastErr || new Error('Не удалось создать Peer')); return; }
+      const cfg = FALLBACK_PEER_CONFIGS[idx++];
+      addChat('Попытка соединения с Peer (конфиг ' + idx + ')...', 'sys');
+      try{
+        const p = new Peer(id, cfg);
+        let opened = false;
+        const onOpen = (myId) => {
+          opened = true;
+          peer = p; myPeerId = myId; addChat('Peer открыт: ' + myId, 'sys');
+          setupPeerListeners(p);
+          resolve(p); cleanup();
+        };
+        const onError = (err) => {
+          lastErr = err;
+          addChat('Peer ошибка (конфиг ' + idx + '): ' + (err && err.type ? err.type : (err && err.message ? err.message : err)), 'sys');
+          try{ p.destroy && p.destroy(); }catch(e){}
+          setTimeout(attempt, 300);
+          cleanup();
+        };
+        const cleanup = ()=>{ p.off && p.off('open', onOpen); p.off && p.off('error', onError); };
+        p.on('open', onOpen); p.on('error', onError);
+        setTimeout(()=>{ if(!opened){ try{ p.destroy && p.destroy(); }catch(e){} addChat('Peer open timed out for config ' + idx, 'sys'); setTimeout(attempt, 200); cleanup(); }}, 6000);
+      }catch(e){
+        lastErr = e; addChat('Ошибка создания Peer: ' + (e && e.message ? e.message : e), 'sys'); setTimeout(attempt, 300);
+      }
+    }
+    attempt();
+  });
+}
+
+function setupPeerListeners(p){
+  p.on('disconnected', ()=> addChat('Peer disconnected', 'sys'));
+  p.on('close', ()=> addChat('Peer closed', 'sys'));
+  p.on('call', async call => {
+    addChat('Входящий звонок от ' + call.peer, 'sys');
+    try{
+      // answer with local stream (or null if none)
+      if(!localStream){
+        try{ await createLocalStream(); }catch(e){}
+      }
+      call.answer(localStream);
+      setupRemoteCall(call.peer, call);
+    }catch(e){
+      addChat('Не удалось ответить на звонок: ' + (e && e.message ? e.message : e), 'sys');
+    }
+  });
+  p.on('connection', conn => {
+    conn.on('open', ()=> {
+      addChat('Data соединение от ' + conn.peer, 'sys');
+      ensureParticipant(conn.peer).conn = conn;
+      // request intro to know name
+      try{ conn.send({ type:'requestIntro' }); }catch(e){}
+      // if host is broadcasting, host should call this new peer (we handle in host connection handler)
+      if(isHost && broadcasting){
+        hostCallPeer(conn.peer);
+      }
+    });
+    conn.on('data', data => handleData(conn.peer, data));
+    conn.on('close', ()=> { addChat('Data закрыт: ' + conn.peer, 'sys'); removeParticipant(conn.peer); });
+    conn.on('error', err => { addChat('Data error: ' + (err && err.message ? err.message : err), 'sys'); removeParticipant(conn.peer); });
+  });
+}
+
+// participant helpers
+function ensureParticipant(id){
+  if(!participants[id]) participants[id] = { conn:null, call:null, stream:null, node:null, name:id, level:0, dom:null, speaking:false, status:'online' };
+  return participants[id];
+}
+function renderParticipants(){
+  participantsEl.innerHTML = '';
+  const ids = Object.keys(participants).sort();
+  ids.forEach(id=>{
+    const p = participants[id];
+    const el = document.createElement('div');
+    el.className = 'participant' + (p.speaking ? ' speaking' : '');
+    const av = document.createElement('div'); av.className='avatar'; av.innerText = (p.name && p.name[0]) ? p.name[0].toUpperCase() : id[0].toUpperCase();
+    const meta = document.createElement('div'); meta.className='meta';
+    const nm = document.createElement('div'); nm.className='name'; nm.innerText = p.name || id;
+    const sub = document.createElement('div'); sub.className='sub'; sub.innerText = id;
+    const st = document.createElement('div'); st.className='status'; st.innerText = p.status || 'online';
+    const levelBar = document.createElement('div'); levelBar.className='levelBar';
+    const level = document.createElement('div'); level.className='level'; level.style.width = Math.round(p.level*100) + '%';
+    levelBar.appendChild(level);
+    // reaction placeholder
+    const react = document.createElement('div'); react.className='reactionPop'; react.style.display='none';
+    el.appendChild(react);
+    meta.appendChild(nm); meta.appendChild(sub); meta.appendChild(st); meta.appendChild(levelBar);
+    el.appendChild(av); el.appendChild(meta);
+    participantsEl.appendChild(el);
+    p.dom = { el, levelEl: level, avatar: av, nameEl: nm, subEl: sub, statusEl: st, reactEl: react };
+  });
+  countEl.innerText = ids.length;
+}
+
+// data handling
+function handleData(from, data){
+  const p = ensureParticipant(from);
+  if(typeof data === 'string'){ addChat(data); return; }
+  if(data.type === 'chat'){ addChat((data.name||from) + ': ' + data.text); return; }
+  if(data.type === 'intro'){ p.name = data.name || from; addChat(p.name + ' представился', 'sys'); renderParticipants(); return; }
+  if(data.type === 'requestIntro'){ // respond with our name and status
+    const conn = participants[from] && participants[from].conn ? participants[from].conn : null;
+    if(conn && conn.open){
+      try{ conn.send({ type:'intro', name: nameInput.value || myPeerId, status: statusSelect.value }); }catch(e){}
+    }
+    return;
+  }
+  if(data.type === 'reaction'){
+    // show temporary overlay on participant
+    showReactionOnParticipant(from, data.emoji);
+    addChat((data.name||from) + ' → ' + data.emoji, 'sys');
+    return;
+  }
+  if(data.type === 'status'){
+    p.status = data.status || 'online';
+    if(p.dom && p.dom.statusEl) p.dom.statusEl.innerText = p.status;
+    addChat((p.name || from) + ' сменил статус: ' + p.status, 'sys');
+    return;
+  }
+  if(data.type === 'requestCallFromHost'){
+    // host asked clients to prepare for host call (no-op if clients already accept incoming calls)
+    addChat('Запрос на установку приёма стрима от хоста', 'sys');
+    return;
+  }
+  addChat('Получены данные: ' + JSON.stringify(data), 'sys');
+}
+
+// remote call setup
+function setupRemoteCall(peerId, call){
+  const p = ensureParticipant(peerId);
+  p.call = call;
+  call.on('stream', s => setupRemoteStream(peerId, s));
+  call.on('close', ()=> removeParticipant(peerId));
+  call.on('error', ()=> removeParticipant(peerId));
+}
+
+// attach remote stream and create audio element with sinkId support
+function setupRemoteStream(peerId, stream){
+  const p = ensureParticipant(peerId);
+  p.stream = stream;
+  if(!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  try{
+    const source = audioCtx.createMediaStreamSource(stream);
+    const gain = audioCtx.createGain(); gain.gain.value = 1.0;
+    const analyser = audioCtx.createAnalyser(); analyser.fftSize = 256; analyser.smoothingTimeConstant = 0.3;
+    source.connect(gain);
+    gain.connect(analyser);
+    analyser.connect(audioCtx.destination);
+    p.node = { source, gain, analyser };
+  }catch(e){ console.warn('audio graph error', e); }
+  // create audio element for playback and set sinkId if chosen
+  const a = document.createElement('audio'); a.autoplay = true; a.className = 'vc-audio'; a.srcObject = stream; a.controls = false; a.style.display='none';
+  document.body.appendChild(a);
+  // apply output device if selected
+  const sinkId = outSelect.value;
+  if(sinkId && typeof a.setSinkId === 'function'){
+    a.setSinkId(sinkId).catch(err => { console.warn('setSinkId error', err); });
+  }
+  p.audioEl = a;
+  addChat('Аудио от ' + (p.name || peerId) + ' подключено', 'sys');
+  renderParticipants();
+  startMonitoringPeer(peerId);
+}
+
+// VAD monitoring
+function startMonitoringPeer(peerId){
+  const p = participants[peerId];
+  if(!p || !p.node || !p.node.analyser) return;
+  const analyser = p.node.analyser; const data = new Uint8Array(analyser.frequencyBinCount);
+  function loop(){
+    if(!participants[peerId] || !participants[peerId].node) return;
+    analyser.getByteFrequencyData(data);
+    let sum=0; for(let i=0;i<data.length;i++) sum += data[i];
+    const avg = sum / data.length; const norm = Math.min(1, avg/128);
+    p.level = norm; p.speaking = norm > 0.08;
+    if(p.dom){ p.dom.levelEl.style.width = Math.round(norm*100) + '%'; if(p.speaking) p.dom.el.classList.add('speaking'); else p.dom.el.classList.remove('speaking'); }
+    requestAnimationFrame(loop);
+  }
+  requestAnimationFrame(loop);
+}
+
+// local monitoring for self
+let localAnalyser = null;
+function startLocalMonitoring(){
+  if(!localStream) return;
+  if(!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  const src = audioCtx.createMediaStreamSource(localStream);
+  localAnalyser = audioCtx.createAnalyser(); localAnalyser.fftSize = 256; localAnalyser.smoothingTimeConstant = 0.3;
+  src.connect(localAnalyser);
+  if(!myPeerId) return;
+  ensureParticipant(myPeerId);
+  participants[myPeerId].name = nameInput.value || 'You';
+  const data = new Uint8Array(localAnalyser.frequencyBinCount);
+  function loop(){
+    if(!localAnalyser || !participants[myPeerId]) return;
+    localAnalyser.getByteFrequencyData(data);
+    let sum=0; for(let i=0;i<data.length;i++) sum+=data[i];
+    const avg = sum / data.length; const norm = Math.min(1, avg/128);
+    participants[myPeerId].level = norm; participants[myPeerId].speaking = norm > 0.08;
+    renderParticipants();
+    requestAnimationFrame(loop);
+  }
+  requestAnimationFrame(loop);
+}
+
+// Call host (when client joins) - already used when client joins
+function callHost(hostId){
+  if(!peer || !localStream) return;
+  const call = peer.call(hostId, localStream);
+  ensureParticipant(hostId).call = call;
+  call.on('stream', s => setupRemoteStream(hostId, s));
+  call.on('close', ()=> removeParticipant(hostId));
+  call.on('error', e => addChat('Call error: ' + (e && e.message ? e.message : e), 'sys'));
+}
+
+// broadcast (host) management
+let broadcasting = false;
+async function hostCallPeer(peerId){
+  if(!peer || !localStream) return;
+  if(hostCalls[peerId]) return; // already called
+  try{
+    const call = peer.call(peerId, localStream);
+    hostCalls[peerId] = call;
+    call.on('stream', s => {
+      // guests won't usually send host stream back, but ensure we handle
+      setupRemoteStream(peerId, s);
+    });
+    call.on('close', ()=> { delete hostCalls[peerId]; });
+    call.on('error', (e)=> { delete hostCalls[peerId]; addChat('Host->' + peerId + ' call error: ' + (e && e.message ? e.message : e), 'sys'); });
+  }catch(e){
+    console.warn('hostCallPeer error', e);
+  }
+}
+async function stopBroadcast(){
+  broadcasting = false;
+  broadcastBtn.innerText = '🔴 Go Live';
+  // close host initiated calls
+  Object.keys(hostCalls).forEach(k => { try{ hostCalls[k].close && hostCalls[k].close(); }catch(e){} delete hostCalls[k]; });
+  addChat('Broadcast остановлен', 'sys');
+}
+async function startBroadcast(){
+  if(!isHost){ alert('Только хост может начать трансляцию'); return; }
+  if(!localStream) try{ await createLocalStream(); }catch(e){ return; }
+  broadcasting = true;
+  broadcastBtn.innerText = '⏹️ Stop Live';
+  // call all existing participants
+  Object.keys(participants).forEach(id => {
+    if(id === myPeerId) return;
+    hostCallPeer(id);
+  });
+  addChat('Broadcast запущен', 'sys');
+}
+
+// Peer creation with fallbacks
+function tryCreatePeer(id){
+  return new Promise((resolve, reject)=>{
+    let idx=0; let lastErr=null;
+    function attempt(){
+      if(idx >= FALLBACK_PEER_CONFIGS.length){ reject(lastErr || new Error('Не удалось создать Peer')); return; }
+      const cfg = FALLBACK_PEER_CONFIGS[idx++];
+      addChat('Попытка соединения с Peer (конфиг ' + idx + ')...', 'sys');
+      try{
+        const p = new Peer(id, cfg);
+        let opened=false;
+        const onOpen = (myId) => { opened=true; peer=p; myPeerId=myId; addChat('Peer открыт: ' + myId, 'sys'); setupPeerListeners(p); resolve(p); cleanup(); };
+        const onError = (err) => { lastErr=err; addChat('Peer ошибка (конфиг '+idx+'): '+(err && err.type?err.type:(err && err.message?err.message:err)), 'sys'); try{ p.destroy && p.destroy(); }catch(e){} setTimeout(attempt,300); cleanup(); };
+        const cleanup = ()=>{ p.off && p.off('open', onOpen); p.off && p.off('error', onError); };
+        p.on('open', onOpen); p.on('error', onError);
+        setTimeout(()=>{ if(!opened){ try{ p.destroy && p.destroy(); }catch(e){} addChat('Peer open timed out for config ' + idx, 'sys'); setTimeout(attempt,200); cleanup(); }},6000);
+      }catch(e){
+        lastErr=e; addChat('Ошибка создания Peer: ' + (e && e.message ? e.message : e), 'sys'); setTimeout(attempt,300);
+      }
+    }
+    attempt();
+  });
+}
+
+// creation / join handlers
+hostBtn.addEventListener('click', async ()=>{
+  const raw = (roomInput.value || '').trim();
+  if(!raw){ alert('Введите комнату'); roomInput.focus(); return; }
+  let cleaned = safeId(raw);
+  if(!cleaned){ cleaned = 'auto' + Math.random().toString(36).slice(2,8); if(!confirm('Недопустимые символы — используем id: ' + cleaned + '?')) return; }
+  roomId = cleaned; const peerId = peerPrefix + roomId;
+  setStatus('Создаём комнату ' + peerId);
+  try{
+    await createLocalStream();
+    await tryCreatePeer(peerId);
+    isHost = true;
+    // show link
+    roomLink.value = location.origin + location.pathname + '?room=' + encodeURIComponent(roomId);
+    copyBtn.disabled = false; leaveBtn.disabled = false; muteBtn.disabled = false;
+    ensureParticipant(myPeerId); participants[myPeerId].name = nameInput.value || 'Host'; renderParticipants(); startLocalMonitoring();
+  }catch(e){
+    console.error('create host failed', e);
+    addChat('Не удалось создать комнату: ' + (e && e.message ? e.message : e), 'sys'); setStatus('Ошибка создания комнаты');
+  }
+});
+
+joinBtn.addEventListener('click', async ()=>{
+  const nick = (nameInput.value || '').trim(); const raw = (roomInput.value || '').trim();
+  if(!nick){ alert('Введите ник'); nameInput.focus(); return; }
+  if(!raw){ alert('Введите комнату'); roomInput.focus(); return; }
+  const cleaned = safeId(raw); if(!cleaned){ alert('Недопустимые символы в имени комнаты'); return; }
+  roomId = cleaned;
+  setStatus('Подключаемся к room-' + roomId);
+  try{
+    await createLocalStream();
+    const myId = 'user-' + safeId(nick) + '-' + Date.now();
+    await tryCreatePeer(myId);
+    const hostId = peerPrefix + roomId;
+    const conn = peer.connect(hostId);
+    conn.on('open', ()=> { ensureParticipant(hostId).conn = conn; conn.send({ type:'intro', name: nick, status: statusSelect.value }); addChat('Представлен хосту', 'sys'); });
+    conn.on('data', d => handleData(conn.peer, d));
+    conn.on('close', ()=> { addChat('Data с хостом закрыт', 'sys'); removeParticipant(hostId); });
+    conn.on('error', e=> { addChat('Data error: ' + (e && e.message ? e.message : e), 'sys'); removeParticipant(hostId); });
+    callHost(hostId);
+    ensureParticipant(myId); participants[myId].name = nick; renderParticipants(); startLocalMonitoring();
+    roomLink.value = location.origin + location.pathname + '?room=' + encodeURIComponent(roomId);
+    copyBtn.disabled = false; leaveBtn.disabled = false; muteBtn.disabled = false;
+    setStatus('В комнате: ' + roomId);
+  }catch(e){
+    console.error('join failed', e);
+    addChat('Не удалось подключиться: ' + (e && e.message ? e.message : e), 'sys'); setStatus('Ошибка подключения');
+  }
+});
+
+// chat send
+chatInput.addEventListener('keydown', e => { if(e.key==='Enter'){ const t = chatInput.value.trim(); if(!t) return; broadcastChat(t); chatInput.value=''; }});
+function broadcastChat(text){ addChat('Я: ' + text, 'me'); Object.values(participants).forEach(p=>{ if(p.conn && p.conn.open){ try{ p.conn.send({ type:'chat', name: nameInput.value || myPeerId, text }); }catch(e){} } }); }
+
+// reactions
+reactionBadges.forEach(b => b.addEventListener('click', () => {
+  const emoji = b.dataset.emoji;
+  broadcastReaction(emoji);
+}));
+function broadcastReaction(emoji){
+  addChat('Я → ' + emoji, 'me');
+  Object.values(participants).forEach(p=>{ if(p.conn && p.conn.open){ try{ p.conn.send({ type:'reaction', emoji, name: nameInput.value || myPeerId }); }catch(e){} } });
+  // show locally on self (no participant overlay for self)
+}
+
+// status change
+statusSelect.addEventListener('change', ()=>{
+  const st = statusSelect.value;
+  addChat('Я сменил статус: ' + st, 'sys');
+  Object.values(participants).forEach(p=>{ if(p.conn && p.conn.open){ try{ p.conn.send({ type:'status', status: st, name: nameInput.value || myPeerId }); }catch(e){} } });
+  if(participants[myPeerId] && participants[myPeerId].dom) participants[myPeerId].dom.statusEl.innerText = st;
+});
+
+// copy link
+copyBtn.addEventListener('click', async ()=>{ if(!roomLink.value) return; try{ await navigator.clipboard.writeText(roomLink.value); copyBtn.innerText='Скопировано'; setTimeout(()=>copyBtn.innerText='Копировать',1200); }catch(e){ alert('Не удалось скопировать: ' + e); } });
+
+// mute
+let muted=false;
+muteBtn.addEventListener('click', ()=> {
+  if(!localStream) return;
+  muted = !muted;
+  localStream.getAudioTracks().forEach(t => t.enabled = !muted);
+  muteBtn.innerText = muted ? '🔈 Вкл микрофон' : '🔇 Mute';
+  addChat(muted ? 'Вы заглушили микрофон' : 'Вы включили микрофон', 'sys');
+});
+
+// broadcast toggle
+broadcastBtn.addEventListener('click', async ()=> {
+  if(!isHost){ alert('Только хост'); return; }
+  if(!broadcasting) await startBroadcast(); else await stopBroadcast();
+});
+
+// device change handling
+inSelect.addEventListener('change', async ()=> {
+  addChat('Смена входного устройства...', 'sys');
+  try{ await createLocalStream(); addChat('Входное устройство обновлено', 'sys'); }catch(e){ addChat('Не удалось сменить устройство: ' + (e && e.message ? e.message : e), 'sys'); }
+});
+outSelect.addEventListener('change', async ()=> { await applyOutputDeviceToAll(); });
+
+// cleanup & leave
+leaveBtn.addEventListener('click', ()=>{ cleanup(); setStatus('Вышли'); });
+function cleanup(){
+  try{ if(peer) peer.destroy(); }catch(e){}
+  peer = null; myPeerId = null; isHost = false; roomId = null;
+  if(localStream){ localStream.getTracks().forEach(t=>t.stop()); localStream = null; }
+  try{ if(audioCtx){ audioCtx.close(); audioCtx=null; } }catch(e){}
+  Object.keys(participants).forEach(k => { try{ removeParticipant(k); }catch(e){} });
+  participants = {}; hostCalls = {};
+  renderParticipants();
+  roomLink.value=''; copyBtn.disabled=true; leaveBtn.disabled=true; muteBtn.disabled=true;
+}
+
+// remove participant
+function removeParticipant(id){
+  const p = participants[id]; if(!p) return;
+  if(p.node){ try{ p.node.source.disconnect(); p.node.analyser.disconnect(); p.node.gain.disconnect(); }catch(e){} }
+  if(p.conn){ try{ p.conn.close(); }catch(e){} }
+  if(p.call){ try{ p.call.close(); }catch(e){} }
+  if(p.stream){ try{ p.stream.getTracks().forEach(t=>t.stop()); }catch(e){} }
+  if(p.audioEl){ try{ p.audioEl.pause(); p.audioEl.srcObject = null; p.audioEl.remove(); }catch(e){} }
+  delete participants[id];
+  renderParticipants();
+  addChat(id + ' покинул комнату', 'sys');
+}
+
+// show reaction overlay on target participant
+function showReactionOnParticipant(peerId, emoji){
+  const p = participants[peerId];
+  if(!p || !p.dom || !p.dom.reactEl) return;
+  const el = p.dom.reactEl; el.innerText = emoji; el.style.display = 'block'; el.style.opacity = '1';
+  setTimeout(()=>{ el.style.transition = 'opacity 800ms'; el.style.opacity = '0'; setTimeout(()=>el.style.display='none',900); }, 800);
+}
+
+// on load: try to enumerate devices
+(async function initDevices(){
+  try{ await enumerateDevices(); }catch(e){}
+})();
+
+// prefill room if ?room=...
+(function fillRoomFromURL(){ const p = new URLSearchParams(location.search); const r = p.get('room'); if(r) roomInput.value = r; })();
+
+addChat('Готово. Нужна помощь? Откройте консоль для логов.', 'sys');
+</script>
+</body>
+</html>
